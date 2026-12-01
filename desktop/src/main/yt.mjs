@@ -358,6 +358,68 @@ export async function plainLyrics(videoId) {
   }
 }
 
+// YouTube Music's own lyrics in time with the song, asked for as SydTube on Android does (PhoneLyricsSources
+// youTubeMusicTimed): the song's lyrics tab from /next, then that tab as the Android YouTube Music app sees it, the
+// only client that is sent the times. youtubei.js's getLyrics gives the words without times. Song rows have them;
+// music videos send their lines without times, which reads as none here.
+const WEB_REMIX = { client: { clientName: 'WEB_REMIX', clientVersion: '1.20250922.03.00', hl: 'en' } };
+const ANDROID_MUSIC_VERSION = '7.21.50';
+const ANDROID_MUSIC = { client: { clientName: 'ANDROID_MUSIC', clientVersion: ANDROID_MUSIC_VERSION, osName: 'Android', osVersion: '14', androidSdkVersion: 34, hl: 'en', gl: 'US' } };
+
+function findAll(node, key, out = []) {
+  if (Array.isArray(node)) for (const n of node) findAll(n, key, out);
+  else if (node && typeof node === 'object') {
+    for (const [k, v] of Object.entries(node)) {
+      if (k === key) out.push(v);
+      findAll(v, key, out);
+    }
+  }
+  return out;
+}
+
+async function musicPost(endpoint, body, headers) {
+  const r = await fetch(`https://music.youtube.com/youtubei/v1/${endpoint}?prettyPrint=false`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://music.youtube.com', Referer: 'https://music.youtube.com/', ...headers },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(6000)
+  });
+  if (!r.ok) throw new Error('YouTube Music lyrics: HTTP ' + r.status);
+  return r.json();
+}
+
+// { lines: [{ t: seconds, text, gap? }] }, or null when YouTube Music has no timed lyrics for this song.
+// Throws when YouTube Music can't be reached.
+export async function timedLyrics(videoId) {
+  const next = await musicPost('next', { context: WEB_REMIX, videoId });
+  let tab = null;
+  for (const t of findAll(next, 'tabRenderer')) {
+    const b = t?.endpoint?.browseEndpoint;
+    // "unselectable": YouTube Music has no lyrics for this song
+    if (b?.browseId && !t.unselectable && JSON.stringify(b).includes('MUSIC_PAGE_TYPE_TRACK_LYRICS')) tab = b;
+  }
+  if (!tab) return null;
+  const body = { context: ANDROID_MUSIC, browseId: tab.browseId };
+  if (tab.params) body.params = tab.params;
+  const page = await musicPost('browse', body, {
+    'User-Agent': `com.google.android.apps.youtube.music/${ANDROID_MUSIC_VERSION} (Linux; U; Android 14) gzip`,
+    'X-YouTube-Client-Name': '21',
+    'X-YouTube-Client-Version': ANDROID_MUSIC_VERSION,
+    'X-Goog-Api-Format-Version': '1',
+    'X-Origin': 'https://music.youtube.com'
+  });
+  const cues = findAll(page, 'timedLyricsModel')[0]?.lyricsData?.timedLyricsData || [];
+  const lines = [];
+  for (const cue of cues) {
+    const ms = Number(cue?.cueRange?.startTimeMilliseconds);
+    if (!Number.isFinite(ms)) continue; // a music video's lines come without times
+    const text = String(cue.lyricLine || '').trim();
+    // A ♪ row only marks an instrumental part
+    lines.push(text.replace(/♪/g, '').trim() ? { t: ms / 1000, text } : { t: ms / 1000, text: '', gap: true });
+  }
+  return lines.some((l) => !l.gap) ? { lines } : null;
+}
+
 export async function library() {
   if (!yt.session.logged_in) return null;
   const l = await yt.music.getLibrary();

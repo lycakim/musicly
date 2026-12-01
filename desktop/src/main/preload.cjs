@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('syd', {
     upNext: (id) => call('yt:upNext', id),
     library: () => call('yt:library'),
     lyrics: (song) => call('yt:lyrics', song),
+    artColor: (url) => call('yt:artColor', url),
     skips: (id) => call('yt:skips', id),
     onAuth: on('yt:auth'),
     onReady: on('yt:ready')
@@ -55,14 +56,18 @@ contextBridge.exposeInMainWorld('syd', {
   player: {
     prepare: (id) => call('player:prepare', id),
     state: (s) => call('player:state', s),
+    lyric: (l) => call('player:lyric', l),
     onCommand: on('player:command'),
-    onState: on('player:state')
+    onState: on('player:state'),
+    onLyric: on('player:lyric')
   },
   mini: {
     open: () => call('mini:open'),
     close: () => call('mini:close'),
     command: (cmd, arg) => call('mini:command', cmd, arg),
     ready: () => call('mini:ready'),
+    lyric: () => call('mini:lyric'),
+    onOpened: on('mini:opened'),
     onClosed: on('mini:closed')
   },
   store: {

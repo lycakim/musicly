@@ -28,7 +28,8 @@
 - **Home** with your quick picks, mixes, new releases and charts.
 - **Search** with suggestions as you type, then songs, albums, artists and playlists.
 - **Album, artist, playlist and mix pages** with big banners, play, shuffle and download all.
-- **A Now playing panel** with the album art, lyrics synced to the song (from LRCLIB), the artist and what plays next.
+- **A Now playing panel** with the album art, lyrics synced to the song (from LRCLIB or YouTube Music), the artist and what plays next.
+- **A lyrics view** (Ctrl+L): only the words, large, on the colour of the song's artwork; also in the mini player and offline for downloads.
 - **Full-screen Now playing**, a queue that keeps going with similar songs, shuffle, repeat and volume levelling.
 - **Your library:** liked songs and your own playlists, saved on your PC.
 - **Downloads** that play with no internet.
@@ -165,7 +166,7 @@ Sydify has no accounts, servers, analytics or ads of its own. See [PRIVACY.md](P
 ## Credits and license
 
 - [YouTube.js](https://github.com/LuanRT/YouTube.js) (MIT) talks to YouTube Music.
-- Lyrics come from [LRCLIB](https://lrclib.net).
+- Lyrics come from [LRCLIB](https://lrclib.net) and, on Windows and Android, YouTube Music.
 - Skips of non-music parts in music videos come from [SponsorBlock](https://sponsor.ajay.app) (data under CC BY-NC-SA 4.0).
 - Fonts: Inter and Space Grotesk, under the SIL Open Font License.
 - The terminal version plays sound through [VLC](https://www.videolan.org).

@@ -77,6 +77,7 @@ public class PhonePlaybackService extends Service {
             SimpleExoPlayer exo = PhonePlaybackActivity.currentExoPlayer();
             boolean playing = exo != null && exo.getPlayWhenReady();
             PhonePlaybackActivity.syncBackgroundVideo(); // also after an engine restart in the background
+            PhonePlaybackActivity.syncBackgroundNotification(); // a pause from the lock screen, a song it missed
             holdLocks(playing);
             long now = android.os.SystemClock.elapsedRealtime();
             if (playing) {

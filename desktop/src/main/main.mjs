@@ -10,6 +10,7 @@ import * as realYt from './yt.mjs';
 import * as poTokens from './potoken.mjs';
 import * as demo from './demo.mjs';
 import * as store from './store.mjs';
+import * as lyricsCache from './lyricscache.mjs';
 import * as updates from './updates.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -31,6 +32,7 @@ const yt = DEMO
       upNext: async (id) => demo.upNext(id),
       library: async () => null,
       plainLyrics: async () => null,
+      timedLyrics: async () => null,
       stream: async (id) => ({ client: 'demo', mime: 'audio/wav', bitrate: 64000, length: demo.silentWav(id).length, loudnessDb: null }),
       forgetStream: () => {}
     }
@@ -214,6 +216,12 @@ function selfTest() {
       console.log('[test] full screen off 2:', await fsState());
       await run(`App.go('nowplaying')`);
       await wait(2000);
+      await run(`App.toggleLyrics()`);
+      await wait(3000);
+      console.log('[test] lyrics view:', await run(`(() => { const b = document.querySelector('.lyv .lyr'); return JSON.stringify({ route: App.route().name, lines: b ? b.querySelectorAll('.ly-line').length : null, now: (document.querySelector('.lyv .ly-line.now') || {}).textContent || null, art: getComputedStyle(document.querySelector('.lyv') || document.body).getPropertyValue('--art') }); })()`));
+      await shot('shot-lyrics.png');
+      await run(`App.toggleLyrics()`);
+      await wait(1000);
       const first = await run(`(App.cache.home && App.cache.home.sections.flatMap(s => s.items).find(i => i.kind === 'album') || {}).id || ''`);
       if (first) { await run(`App.go('album', ${JSON.stringify(first)})`); await wait(6000); await shot('shot-album.png'); }
       await run(`App.go('artist', 'UClYV6hHlupm_S_ObS1W-DYw')`);
@@ -256,6 +264,17 @@ function selfTest() {
   });
 }
 
+// The mini player is taller while the song has lyrics in time: two lines of them under the song
+let nowLyric = null; // { videoId, has, now, next }
+const miniHeight = () => (nowLyric?.has ? 272 : 220);
+
+function fitMini() {
+  if (!mini) return;
+  const b = mini.getBounds();
+  const want = miniHeight();
+  if (b.height !== want) mini.setBounds({ x: b.x, y: b.y + b.height - want, width: b.width, height: want }); // grows upwards
+}
+
 function createMini() {
   if (mini) {
     mini.show();
@@ -264,9 +283,9 @@ function createMini() {
   const area = screen.getPrimaryDisplay().workArea;
   mini = new BrowserWindow({
     width: 380,
-    height: 220,
+    height: miniHeight(),
     x: area.x + area.width - 400,
-    y: area.y + area.height - 240,
+    y: area.y + area.height - miniHeight() - 20,
     frame: false,
     resizable: false,
     alwaysOnTop: true,
@@ -278,6 +297,7 @@ function createMini() {
   });
   mini.setAlwaysOnTop(true, 'floating');
   mini.loadFile(path.join(RENDERER, 'mini.html'));
+  win?.webContents.send('mini:opened');
   mini.on('closed', () => {
     mini = null;
     win?.webContents.send('mini:closed');
@@ -484,6 +504,7 @@ async function startDownload(song) {
     fs.renameSync(tmp, file);
     store.get().downloads.unshift({ ...job.song, file, size: pos, mime: s.mime.split(';')[0], added: Date.now() });
     store.save();
+    lyrics(job.song).catch(() => {}); // kept with the download, for listening offline
   } catch (e) {
     if (e.message !== 'cancelled') win?.webContents.send('toast', `Could not download "${song.title}": ${e.message}`);
     if (tmp) {
@@ -501,28 +522,136 @@ async function startDownload(song) {
 
 // region Lyrics and music-video skips
 
+// A song's lyrics, from this PC's lyrics cache when it has them (lyricscache.mjs), otherwise asked for in this order:
+//   1. LRCLIB's exact match (title, artist, album and length), when it is in time with the song
+//   2. YouTube Music's own timed lyrics (yt.timedLyrics)
+//   3. LRCLIB's search, only versions within 3 seconds of the song's length (another version's times don't fit)
+//   4. words without times: LRCLIB's, then YouTube Music's
+// Returns { synced: LRC text } or { lines } (timed), { text } (words only) or null (none), each with its source.
+// Throws when nothing could be asked (offline): the window then offers to try again, and nothing is kept.
 async function lyrics(song) {
   if (DEMO) return demo.lyrics(song);
+  const id = song.videoId || song.id;
+  const stored = id ? lyricsCache.get(id) : undefined;
+  if (stored !== undefined) return stored;
+  const { value, failed } = await findLyrics(song, id);
+  if (value == null && failed) throw new Error("Couldn't reach the lyrics services");
+  if (id) lyricsCache.set(id, value, new Set(store.get().downloads.map((d) => d.videoId)));
+  return value;
+}
+
+async function findLyrics(song, id) {
+  let failed = false;
   const artist = (song.artists || [])[0]?.name || '';
-  const q = new URLSearchParams({ track_name: song.title.replace(/\s*[([].*?(feat|ft\.|with|official|lyric|video|audio|remaster).*?[)\]]/gi, '').trim(), artist_name: artist });
-  if (song.album?.name) q.set('album_name', song.album.name);
-  if (song.seconds) q.set('duration', String(song.seconds));
-  const headers = { 'User-Agent': 'Sydify 1.0.0 (https://github.com/devsyd11/sydify)' };
-  try {
-    let r = await net.fetch('https://lrclib.net/api/get?' + q, { headers });
-    let data = r.ok ? await r.json() : null;
-    if (!data || (!data.syncedLyrics && !data.plainLyrics)) {
-      const sq = new URLSearchParams({ track_name: q.get('track_name'), artist_name: artist });
-      r = await net.fetch('https://lrclib.net/api/search?' + sq, { headers });
-      const list = r.ok ? await r.json() : [];
-      data = (list || []).find((x) => x.syncedLyrics) || (list || [])[0] || null;
+  const title = song.title.replace(/\s*[([].*?(feat|ft\.|with|official|lyric|video|audio|remaster).*?[)\]]/gi, '').trim();
+  const seconds = song.seconds || 0;
+  const headers = { 'User-Agent': 'Sydify 1.1.0 (https://github.com/lycakim/musicly)' };
+  const lrclib = async (what, q) => {
+    try {
+      const r = await net.fetch(`https://lrclib.net/api/${what}?${q}`, { headers });
+      if (!r.ok) {
+        if (r.status !== 404) failed = true;
+        return null;
+      }
+      return await r.json();
+    } catch {
+      failed = true;
+      return null;
     }
-    if (data?.syncedLyrics) return { synced: data.syncedLyrics, source: 'LRCLIB' };
-    if (data?.plainLyrics) return { text: data.plainLyrics, source: 'LRCLIB' };
-  } catch {}
-  const p = await yt.plainLyrics(song.videoId || song.id);
-  if (p?.text) return { text: p.text, source: p.source || 'YouTube Music' };
-  return null;
+  };
+  let plain = null;
+
+  const q = new URLSearchParams({ track_name: title, artist_name: artist });
+  if (song.album?.name) q.set('album_name', song.album.name);
+  if (seconds) q.set('duration', String(seconds));
+  const exact = await lrclib('get', q);
+  if (exact?.syncedLyrics) return { value: { synced: exact.syncedLyrics, source: 'LRCLIB' } };
+  if (exact?.plainLyrics) plain = { text: exact.plainLyrics, source: 'LRCLIB' };
+
+  if (id) {
+    try {
+      const timed = await yt.timedLyrics(id);
+      if (timed?.lines?.length) return { value: { lines: timed.lines, source: 'YouTube Music' } };
+    } catch {
+      failed = true;
+    }
+  }
+
+  const found = (await lrclib('search', new URLSearchParams({ track_name: title, artist_name: artist }))) || [];
+  const off = (x) => (seconds && x.duration ? Math.abs(x.duration - seconds) : 0);
+  const fits = (Array.isArray(found) ? found : []).filter((x) => off(x) <= 3)
+    .sort((a, b) => (!!b.syncedLyrics - !!a.syncedLyrics) || off(a) - off(b));
+  if (fits[0]?.syncedLyrics) return { value: { synced: fits[0].syncedLyrics, source: 'LRCLIB' } };
+  if (!plain && fits[0]?.plainLyrics) plain = { text: fits[0].plainLyrics, source: 'LRCLIB' };
+  if (plain) return { value: plain };
+
+  const p = id ? await yt.plainLyrics(id) : null;
+  if (p?.text) return { value: { text: p.text, source: p.source || 'YouTube Music' } };
+  return { value: null, failed };
+}
+
+// The main colour of a song's artwork, darkened to sit behind light text (the lyrics card and the lyrics view).
+// Worked out here: the artwork's servers don't allow the window to read the picture's pixels.
+const artColors = new Map(); // url -> Promise<'#rrggbb' | null>
+
+function artColor(url) {
+  url = String(url || '');
+  if (!/^(https:|data:image\/)/.test(url)) return null;
+  if (!artColors.has(url)) {
+    if (artColors.size > 300) artColors.delete(artColors.keys().next().value);
+    artColors.set(url, readArtColor(url).catch(() => null));
+  }
+  return artColors.get(url);
+}
+
+async function readArtColor(url) {
+  if (url.startsWith('data:image/svg')) {
+    // Demo covers are drawn: their background colour
+    const svg = decodeURIComponent(url.slice(url.indexOf(',') + 1));
+    const m = /fill="(#[0-9a-f]{6})"/i.exec(svg);
+    return m ? readable(parseInt(m[1].slice(1, 3), 16), parseInt(m[1].slice(3, 5), 16), parseInt(m[1].slice(5, 7), 16)) : null;
+  }
+  let img;
+  if (url.startsWith('data:')) img = nativeImage.createFromDataURL(url);
+  else {
+    const r = await net.fetch(url);
+    if (!r.ok) return null;
+    img = nativeImage.createFromBuffer(Buffer.from(await r.arrayBuffer()));
+  }
+  if (img.isEmpty()) return null;
+  const px = img.resize({ width: 24, height: 24, quality: 'good' }).toBitmap(); // BGRA
+  // Average weighted by how colourful each pixel is, so a grey or black border doesn't win over the picture
+  let r = 0, g = 0, b = 0, w = 0;
+  for (let i = 0; i + 3 < px.length; i += 4) {
+    const B = px[i], G = px[i + 1], R = px[i + 2];
+    const sat = Math.max(R, G, B) - Math.min(R, G, B);
+    const weight = 1 + sat * sat;
+    r += R * weight; g += G * weight; b += B * weight; w += weight;
+  }
+  return w ? readable(r / w, g / w, b / w) : null;
+}
+
+// The same hue, dark and not too loud: white lyrics stay easy to read on it
+function readable(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  let hue = 0;
+  if (d) {
+    if (max === r) hue = ((g - b) / d) % 6;
+    else if (max === g) hue = (b - r) / d + 2;
+    else hue = (r - g) / d + 4;
+  }
+  hue = (hue * 60 + 360) % 360;
+  const sat = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  const S = Math.min(0.55, sat), L = Math.min(0.34, Math.max(0.22, l * 0.6));
+  const c = (1 - Math.abs(2 * L - 1)) * S;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = L - c / 2;
+  const [R, G, B] = hue < 60 ? [c, x, 0] : hue < 120 ? [x, c, 0] : hue < 180 ? [0, c, x] : hue < 240 ? [0, x, c] : hue < 300 ? [x, 0, c] : [c, 0, x];
+  const hex = (v) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+  return '#' + hex(R) + hex(G) + hex(B);
 }
 
 async function skipSegments(videoId) {
@@ -578,7 +707,7 @@ function registerIpc() {
     app.quit();
   });
   handle('open:external', (url) => {
-    if (/^https:\/\/(www\.)?(google\.com\/device|github\.com\/devsyd11\/sydify|lrclib\.net|sponsor\.ajay\.app)/.test(url)) shell.openExternal(url);
+    if (/^https:\/\/(www\.)?(google\.com\/device|github\.com\/devsyd11\/sydify|github\.com\/lycakim\/musicly|lrclib\.net|sponsor\.ajay\.app)/.test(url)) shell.openExternal(url);
   });
 
   handle('yt:status', () => yt.status());
@@ -596,6 +725,7 @@ function registerIpc() {
   handle('yt:upNext', (id) => yt.upNext(id));
   handle('yt:library', () => yt.library());
   handle('yt:lyrics', (song) => lyrics(song));
+  handle('yt:artColor', (url) => artColor(url));
   handle('yt:skips', (id) => skipSegments(id));
   handle('player:prepare', async (videoId) => {
     if (downloadedFile(videoId)) return { local: true };
@@ -628,6 +758,13 @@ function registerIpc() {
     sendCommand(cmd, arg);
   });
   handle('mini:ready', () => nowPlaying);
+  // The line being sung, from the main window (the mini player shows it under the song)
+  handle('player:lyric', (l) => {
+    nowLyric = l;
+    mini?.webContents.send('player:lyric', l);
+    fitMini();
+  });
+  handle('mini:lyric', () => nowLyric);
 
   handle('store:get', () => store.get());
   handle('store:setSetting', (key, value) => {
@@ -711,6 +848,7 @@ app.whenReady().then(async () => {
   const ud = app.getPath('userData');
   migrateFromSydTubeMusic(ud);
   store.load(ud);
+  lyricsCache.load(ud);
   protocol.handle('sydaudio', handleAudio);
   registerIpc();
   createWindow();

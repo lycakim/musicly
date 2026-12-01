@@ -232,9 +232,9 @@ android {
             buildConfigField "boolean", "SYDIFY", "true"
             buildConfigField "boolean", "PHONE_BETA", "false"
             buildConfigField "String", "PHONE_WHATS_NEW", groovy.json.JsonOutput.toJson("")
-            // Sydify 1.0.0, its first version: raise both for every new release
-            versionCode 1
-            versionName "1.0.0"
+            // Sydify 1.1.0 (1.0.0 was code 1): raise both for every new release
+            versionCode 2
+            versionName "1.1.0"
             minSdkVersion 26
             targetSdkVersion project.properties.compileSdkVersion
             matchingFallbacks = ['stfdroid']

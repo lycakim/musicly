@@ -117,13 +117,33 @@ const App = {
       else this.go('home');
     }
   },
+  toggleLyrics() {
+    if (this.route()?.name === 'lyrics') this.closeLyrics();
+    else this.go('lyrics');
+  },
+  closeLyrics() {
+    if (this.fullscreen) syd.win.setFullScreen(false);
+    if (this.route()?.name === 'lyrics') {
+      if (this.index > 0) this.back();
+      else this.go('home');
+    }
+  },
   toggleFullScreen() {
     if (this.fullscreen) {
-      this.closeNowPlaying();
+      if (this.route()?.name === 'lyrics') this.closeLyrics();
+      else this.closeNowPlaying();
     } else {
-      if (this.route()?.name !== 'nowplaying') this.go('nowplaying');
+      // The lyrics view stays the lyrics view, full screen; anything else becomes Now playing
+      if (!['nowplaying', 'lyrics'].includes(this.route()?.name)) this.go('nowplaying');
       syd.win.setFullScreen(true);
     }
+  },
+  // The colour of a song's artwork, darkened for light text (null until known, or for no artwork)
+  artColor(url) {
+    if (!url) return Promise.resolve(null);
+    this.artColors = this.artColors || new Map();
+    if (!this.artColors.has(url)) this.artColors.set(url, syd.yt.artColor(url).catch(() => null));
+    return this.artColors.get(url);
   },
   setFullScreenState(on) {
     this.fullscreen = !!on;
@@ -344,7 +364,7 @@ function buildPlayerBar() {
     h('div.pb-center', h('div.pb-controls', pb.shuffle, pb.prev, pb.play, pb.next, pb.repeat), h('div.seek', pb.cur, pb.seek, pb.dur)),
     h('div.pb-right',
       pb.panelBtn = h('button.ctl.dim', { 'aria-label': 'Now playing view', title: 'Now playing view', on: { click: () => App.togglePanel() } }, icon('panel')),
-      pb.lyricsBtn = h('button.ctl.dim', { 'aria-label': 'Lyrics', title: 'Lyrics', on: { click: () => App.toggleNowPlaying() } }, icon('lyrics')),
+      pb.lyricsBtn = h('button.ctl.dim', { 'aria-label': 'Lyrics', title: 'Lyrics (Ctrl+L)', on: { click: () => App.toggleLyrics() } }, icon('lyrics')),
       h('button.ctl.dim', { 'aria-label': 'Queue', title: 'Up next', on: { click: () => App.toggleNowPlaying() } }, icon('queue')),
       pb.mute, pb.vol,
       h('button.ctl.dim', { 'aria-label': 'Mini player', title: 'Mini player', on: { click: () => syd.mini.open() } }, icon('mini')),
@@ -470,7 +490,7 @@ async function showAbout() {
   logo.innerHTML = '<svg width="72" height="72" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="#3DDBB4"></circle><rect x="24" y="48" width="9" height="20" rx="4.5" fill="#04221B"></rect><rect x="38" y="34" width="9" height="34" rx="4.5" fill="#04221B"></rect><rect x="52" y="41" width="9" height="27" rx="4.5" fill="#04221B"></rect><rect x="66" y="27" width="9" height="41" rx="4.5" fill="#04221B"></rect></svg>';
   const licenses = h('div.licenses', { hidden: true },
     [['YouTube.js', 'MIT'], ['Electron', 'MIT'], ['Inter font', 'SIL Open Font License 1.1'], ['Space Grotesk font', 'SIL Open Font License 1.1'],
-      ['Lyrics: LRCLIB', 'Community lyrics database'], ['Music video skips: SponsorBlock', 'Data under CC BY-NC-SA 4.0']]
+      ['Lyrics: LRCLIB', 'Community lyrics database'], ['Lyrics: YouTube Music', 'Timed lyrics from the songs\' own pages'], ['Music video skips: SponsorBlock', 'Data under CC BY-NC-SA 4.0']]
       .map(([name, lic]) => h('div', h('b', name), h('span', lic))),
     h('p.fine', { style: { margin: '4px 0 0' } }, 'The full license texts ship with the app.'));
   const toggle = h('a', { on: { click: () => { licenses.hidden = !licenses.hidden; toggle.textContent = licenses.hidden ? 'Open-source licenses' : 'Hide licenses'; } } }, 'Open-source licenses');
@@ -478,10 +498,10 @@ async function showAbout() {
     h('button.icon-btn.x', { 'aria-label': 'Close', on: { click: close } }, icon('close')),
     logo,
     h('h2#about-title', { style: { fontSize: '26px' } }, 'Sydify'),
-    h('span.ver', `Version ${version || '1.0.0'} for Windows`),
+    h('span.ver', `Version ${version || '1.1.0'} for Windows`),
     h('p', { style: { fontSize: '13px' } }, 'Music from YouTube Music. Part of SydTube.'),
     h('div.links',
-      h('a', { on: { click: () => syd.openExternal('https://github.com/devsyd11/sydify') } }, 'Source code'),
+      h('a', { on: { click: () => syd.openExternal('https://github.com/lycakim/musicly') } }, 'Source code'),
       toggle),
     licenses,
     h('p.fine', 'Sydify is not affiliated with or endorsed by YouTube or Google.')));
@@ -569,11 +589,9 @@ function renderAccount() {
 
 const panel = document.getElementById('nowpanel');
 let panelSong = null;
-let panelLines = null;
-let panelIdx = -2;
 
 function panelVisible() {
-  return App.data.settings.nowPanel !== false && !App.fullscreen && App.route()?.name !== 'nowplaying';
+  return App.data.settings.nowPanel !== false && !App.fullscreen && !['nowplaying', 'lyrics'].includes(App.route()?.name);
 }
 
 function renderPanel() {
@@ -582,8 +600,8 @@ function renderPanel() {
   panel.hidden = !show;
   pb.panelBtn.classList.toggle('on', App.data.settings.nowPanel !== false);
   pb.panelBtn.classList.toggle('dim', App.data.settings.nowPanel === false);
-  pb.lyricsBtn.classList.toggle('on', App.route()?.name === 'nowplaying');
-  pb.lyricsBtn.classList.toggle('dim', App.route()?.name !== 'nowplaying');
+  pb.lyricsBtn.classList.toggle('on', App.route()?.name === 'lyrics');
+  pb.lyricsBtn.classList.toggle('dim', App.route()?.name !== 'lyrics');
   if (!show) return;
   const s = Player.current();
   const key = (s?.videoId || '') + ':' + Player.pos + ':' + Player.order.length + ':' + App.isLiked(s) + ':' + Player.sourceName;
@@ -599,10 +617,11 @@ function renderPanel() {
   const liked = App.isLiked(s);
   panelSong = s.videoId;
 
-  const lyricsBox = h('div.panel-lyrics-lines', h('p.muted', 'Loading lyrics…'));
+  const lyricsBox = h('div.panel-lyrics-lines');
   const lyricsCard = h('section.panel-card.lyrics-card', { style: { background: shade(colorFor(s.title)) } },
-    h('div.panel-card-head', h('b', 'Lyrics'), h('button.linkbtn', { on: { click: () => App.go('nowplaying') } }, 'Show lyrics')),
+    h('div.panel-card-head', h('b', 'Lyrics'), h('button.linkbtn', { on: { click: () => App.go('lyrics') } }, 'Show lyrics')),
     lyricsBox);
+  App.artColor(s.thumb).then((c) => { if (c && panelSong === s.videoId) lyricsCard.style.background = c; });
 
   const artist = (s.artists || []).find((a) => /^UC/.test(a.id || ''));
   const aboutCard = artist ? h('section.panel-card.about-card',
@@ -641,19 +660,7 @@ function renderPanel() {
       if (url && ph && panelSong === s.videoId) ph.style.backgroundImage = `url("${url.replace(/"/g, '')}")`;
     });
   }
-  panelLines = null;
-  panelIdx = -2;
-  Lyrics.get(s).then((l) => {
-    if (panelSong !== s.videoId || !lyricsBox.isConnected) return;
-    if (l.lines) {
-      panelLines = l.lines;
-      panelLyricsTick(true);
-    } else if (l.plain) {
-      lyricsBox.replaceChildren(...l.plain.filter(Boolean).slice(0, 6).map((t) => h('p', t)));
-    } else {
-      lyricsBox.replaceChildren(h('p.muted', l.error ? "Couldn't load lyrics." : 'No lyrics for this song yet.'));
-    }
-  });
+  LyricsView.mount(lyricsBox, s, { window: 5 });
 }
 
 function panelClose() {
@@ -667,19 +674,35 @@ function shade(hex) {
   return '#' + f(n >> 16) + f((n >> 8) & 255) + f(n & 255);
 }
 
-function panelLyricsTick(force) {
-  if (!panelLines || panel.hidden) return;
-  const box = panel.querySelector('.panel-lyrics-lines');
-  if (!box) return;
-  const idx = Lyrics.indexAt(panelLines, Player.audio.currentTime);
-  if (idx === panelIdx && !force) return;
-  panelIdx = idx;
-  // Five lines: the one being sung near the top, the next ones below
-  const start = Math.max(0, idx - 1);
-  box.replaceChildren(...panelLines.slice(start, start + 5).map((ln, i) => h('p', {
-    class: start + i < idx ? 'past' : start + i === idx ? 'now' : '',
-    on: { click: () => Player.seek(ln.t) }
-  }, ln.text)));
+// The line being sung, for the mini player. The main window is hidden while the mini player shows, so this goes by
+// the audio's timeupdate, not by frames. Only while the mini player is open.
+const miniLyric = { open: false, id: null, lines: null, idx: -2 };
+
+function feedMiniLyric() {
+  if (!miniLyric.open) return;
+  const s = Player.current();
+  const id = s?.videoId || null;
+  if (id !== miniLyric.id) {
+    // Another song: its lyrics first (the strip keeps its size until they're known, so it doesn't jump)
+    miniLyric.id = id;
+    miniLyric.lines = null;
+    miniLyric.idx = -2;
+    if (!s) return syd.player.lyric({ videoId: null, has: false, now: '', next: '' }).catch(() => {});
+    Lyrics.get(s).then((l) => {
+      if (miniLyric.id !== id) return;
+      miniLyric.lines = l.lines || null;
+      if (!l.lines) syd.player.lyric({ videoId: id, has: false, now: '', next: '' }).catch(() => {});
+      else feedMiniLyric();
+    });
+    return;
+  }
+  if (!miniLyric.lines) return;
+  const idx = Lyrics.indexAt(miniLyric.lines, Player.audio.currentTime);
+  if (idx === miniLyric.idx) return;
+  miniLyric.idx = idx;
+  const now = miniLyric.lines[idx];
+  const next = miniLyric.lines.slice(idx + 1).find((l) => !l.gap);
+  syd.player.lyric({ videoId: id, has: true, now: !now ? '' : now.gap ? '♪' : now.text, next: next?.text || '' }).catch(() => {});
 }
 
 // endregion
@@ -731,9 +754,9 @@ function panelLyricsTick(force) {
   await App.refreshData();
   Player.restore(App.data.queue, App.data.settings);
   Player.on((what) => {
+    feedMiniLyric();
     if (what === 'time') {
       updateTime();
-      panelLyricsTick();
     } else {
       renderPlayerBar();
       renderPanel();
@@ -747,7 +770,12 @@ function panelLyricsTick(force) {
   });
   syd.dl.list().then((d) => { App.downloadDir = d.dir; }).catch(() => {});
   syd.onToast(toast);
-  syd.mini.onClosed(() => {});
+  syd.mini.onClosed(() => { miniLyric.open = false; });
+  syd.mini.onOpened(() => {
+    miniLyric.open = true;
+    miniLyric.id = undefined; // send this song's line again
+    feedMiniLyric();
+  });
   syd.yt.onAuth((a) => {
     if (a.state === 'pending') App.signinCode?.(a.url, a.code);
     else if (a.state === 'signed-in') { App.signedIn = true; renderAccount(); }
@@ -782,7 +810,9 @@ function panelLyricsTick(force) {
     else if (e.ctrlKey && e.key === 'ArrowLeft' && !typing) Player.prev();
     else if (e.key === 'F5') { App.cache = {}; App.reload(); }
     else if (e.key === 'F11') { e.preventDefault(); App.toggleFullScreen(); }
+    else if (e.ctrlKey && e.key.toLowerCase() === 'l') { e.preventDefault(); App.toggleLyrics(); }
     else if (e.key === 'Escape' && App.fullscreen && !document.querySelector('#modal:not([hidden])')) App.toggleFullScreen();
+    else if (e.key === 'Escape' && !typing && App.route()?.name === 'lyrics' && !document.querySelector('#modal:not([hidden]), #menu:not([hidden])')) App.closeLyrics();
   });
   document.addEventListener('mouseup', (e) => {
     if (e.button === 3) App.back();

@@ -464,11 +464,14 @@ Views.nowplaying = () => {
           h('span.ta', { style: { fontSize: '14px' } }, artistLinks(s.artists, cleanSub(s.subtitle)), s.album?.name ? [' · ', s.album.id ? h('a', { text: s.album.name, on: { click: () => App.go('album', s.album.id) } }) : s.album.name] : null)),
         h('button.icon-btn' + (liked ? '.on' : ''), { 'aria-label': liked ? 'Liked' : 'Like', on: { click: () => App.toggleLike(s) } }, icon('heart', liked)),
         h('button.icon-btn', { 'aria-label': 'More options', on: { click: (e) => songMenu(s, e) } }, icon('more'))));
-    const lyrBox = h('div.lyr', loading());
-    const lyrics = h('section.np-lyrics', h('div.pills', h('button.pill.on', 'Lyrics')), lyrBox, h('span.muted.lyr-src', { style: { fontSize: '12px' } }, ''));
+    const lyrBox = h('div.lyr');
+    const src = h('span.muted.lyr-src', { style: { fontSize: '12px' } }, '');
+    const lyrics = h('section.np-lyrics',
+      h('div.pills', h('button.pill.on', { type: 'button', title: 'Lyrics view (Ctrl+L)', on: { click: () => App.go('lyrics') } }, 'Lyrics', icon('expand'))),
+      lyrBox, src);
     const queue = buildQueue();
     root.replaceChildren(bg, left, lyrics, queue);
-    loadLyrics(s, lyrBox);
+    LyricsView.mount(lyrBox, s, { onLoad: (l) => { src.textContent = Lyrics.sourceText(l); } });
   };
   const renderQueueOnly = () => {
     const old = root.querySelector('.np-queue');
@@ -486,55 +489,58 @@ Views.nowplaying = () => {
     });
     return queue;
   };
-  let lyricLines = null;
   let lastId = null;
-  async function loadLyrics(s, box) {
-    lyricLines = null;
-    const l = await Lyrics.get(s);
-    // The song changed or this screen was closed while the lyrics loaded
-    if (Player.current()?.videoId !== s.videoId || !box.isConnected && !root.contains(box)) return;
-    const src = root.querySelector('.lyr-src');
-    if (src) src.textContent = l.source ? `Lyrics from ${l.source}${l.lines ? ', synced to the song' : ''}` : '';
-    box.classList.toggle('plain', !!l.plain);
-    if (l.lines) {
-      lyricLines = l.lines;
-      box.replaceChildren(...lyricLines.map((ln) => h('p', { on: { click: () => Player.seek(ln.t) } }, ln.text)));
-      lastIdx = -2;
-      requestAnimationFrame(() => tick(true));
-    } else if (l.plain) {
-      box.replaceChildren(...l.plain.map((t) => h('p', t || ' ')));
-    } else if (l.error) {
-      box.replaceChildren(h('p.muted', { style: { fontSize: '18px' } }, "Couldn't load lyrics. Check your connection and try again."));
-    } else {
-      box.replaceChildren(h('p.muted', { style: { fontSize: '18px' } }, 'No lyrics for this song yet.'));
-    }
-  }
-  let lastIdx = -1;
-  function tick(force) {
-    if (!lyricLines) return;
-    const idx = Lyrics.indexAt(lyricLines, Player.audio.currentTime);
-    if (idx === lastIdx && !force) return;
-    lastIdx = idx;
-    const box = root.querySelector('.lyr');
-    if (!box) return;
-    [...box.children].forEach((p, i) => { p.className = i < idx ? 'past' : i === idx ? 'now' : ''; });
-    const el = box.children[Math.max(0, idx)];
-    if (el) box.scrollTo({ top: el.offsetTop - box.clientHeight * 0.35, behavior: force ? 'auto' : 'smooth' });
-  }
   const off = Player.on((what) => {
     if (!root.isConnected) return off();
-    if (what === 'time') return tick();
+    if (what === 'time') return;
     const key = Player.current()?.videoId + ':' + Player.pos + ':' + Player.order.length;
     if (key !== lastId) {
       const songChanged = String(lastId).split(':')[0] !== String(Player.current()?.videoId);
       lastId = key;
-      if (songChanged) {
-        lastIdx = -1;
-        render();
-      } else renderQueueOnly();
+      if (songChanged) render();
+      else renderQueueOnly();
     }
   });
   lastId = Player.current()?.videoId + ':' + Player.pos + ':' + Player.order.length;
+  render();
+  return root;
+};
+
+// The lyrics view (the player bar's lyrics button, Ctrl+L): only the words, large, on the colour of the song's artwork
+Views.lyrics = () => {
+  const root = h('div.lyv');
+  let shownId;
+  const render = () => {
+    const s = Player.current();
+    shownId = s?.videoId || null;
+    if (!s) {
+      root.style.removeProperty('--art');
+      root.replaceChildren(h('div.empty', { style: { width: '100%' } }, h('b', 'Nothing playing'), 'Pick a song and its lyrics show here.'),
+        h('button.btn.lyv-close', { type: 'button', on: { click: () => App.closeLyrics() } }, icon('down'), 'Close'));
+      return;
+    }
+    root.style.setProperty('--art', shade(colorFor(s.title))); // until the artwork's own colour is known
+    App.artColor(s.thumb).then((c) => { if (c && shownId === s.videoId) root.style.setProperty('--art', c); });
+    const box = h('div.lyr.lyr-big');
+    const src = h('span.lyv-src');
+    root.replaceChildren(
+      h('header.lyv-head',
+        art(s.thumb, s.title),
+        h('div.lyv-meta', h('b', s.title), h('span', artistNames(s))),
+        h('button.btn', { type: 'button', title: 'Close (Esc)', on: { click: () => App.closeLyrics() } }, icon('down'), 'Close')),
+      h('div.lyv-body', box),
+      src);
+    LyricsView.mount(box, s, { anchor: 0.3, onLoad: (l) => { src.textContent = Lyrics.sourceText(l); } });
+  };
+  let seen = false;
+  const off = Player.on((what) => {
+    if (!root.isConnected) {
+      if (seen) off();
+      return;
+    }
+    seen = true;
+    if (what !== 'time' && (Player.current()?.videoId || null) !== shownId) render();
+  });
   render();
   return root;
 };

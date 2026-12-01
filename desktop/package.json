@@ -1,7 +1,7 @@
 {
   "name": "sydify",
   "productName": "Sydify",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Sydify for Windows: music from YouTube Music",
   "main": "src/main/main.mjs",
   "author": "devsyd11",
@@ -53,14 +53,14 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "devsyd11",
-        "repo": "sydify",
+        "owner": "lycakim",
+        "repo": "musicly",
         "releaseType": "release"
       }
     ]
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/devsyd11/sydify.git"
+    "url": "https://github.com/lycakim/musicly.git"
   }
 }

@@ -6,7 +6,10 @@ Sydify is a desktop music app for Windows that plays music from YouTube Music, i
 - **Search:** suggestions as you type (Ctrl+K), then a top result, songs, albums, artists and playlists.
 - **Album, artist and playlist pages**, with play, shuffle and download all.
 - **Player:** a queue with shuffle and repeat, more similar songs when the queue runs out, and volume levelling.
-- **Now playing:** large album art, lyrics synced to the song (from LRCLIB) and an Up next list.
+- **Now playing:** large album art, lyrics synced to the song (from LRCLIB or YouTube Music) and an Up next list.
+- **Lyrics view** (the lyrics button or Ctrl+L): only the words, large, on the colour of the song's artwork. Click a line to
+  go to it; scroll and it stops following until you click "Back to current line". Lyrics are kept on your PC, so
+  downloaded songs have them offline, and the mini player shows the line being sung.
 - **Library:** liked songs and your own playlists, saved on this PC, plus your YouTube Music library when you sign in.
 - **Downloads:** songs saved as .m4a files that play with no internet.
 - **Windows:**
@@ -36,6 +39,7 @@ The installer isn't code-signed, so Windows shows an "unknown publisher" warning
 | Part | File |
 | --- | --- |
 | Window, tray, mini player, downloads, lyrics and the `sydaudio:` protocol that streams songs in 2 MB pieces | `src/main/main.mjs` |
+| Lyrics kept on this PC | `src/main/lyricscache.mjs` |
 | YouTube Music: browsing, sign-in and the audio stream | `src/main/yt.mjs` (uses [YouTube.js](https://github.com/LuanRT/YouTube.js)) |
 | PO tokens for YouTube's web players, from YouTube's own check script in a hidden window | `src/main/potoken.mjs` |
 | Settings, liked songs, playlists and downloads list, kept in one JSON file in the app's data folder | `src/main/store.mjs` |
@@ -50,7 +54,7 @@ gets around YouTube's checks.
 ## Credits
 
 - [YouTube.js](https://github.com/LuanRT/YouTube.js) (MIT).
-- Lyrics from [LRCLIB](https://lrclib.net).
+- Lyrics from [LRCLIB](https://lrclib.net) and YouTube Music.
 - Skips of non-music parts in music videos from [SponsorBlock](https://sponsor.ajay.app).
 - Fonts: Inter and Space Grotesk, under the SIL Open Font License (`src/renderer/fonts`).
 

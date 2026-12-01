@@ -43,13 +43,13 @@ import java.util.regex.Pattern;
  */
 final class PhoneUpdater {
     /**
-     * Sydify updates from its own releases (devsyd11/sydify, tags vX.Y.Z, APKs Sydify-Android-X.Y.Z-arm64.apk and
+     * Sydify updates from its own releases (lycakim/musicly, tags vX.Y.Z, APKs Sydify-Android-X.Y.Z-arm64.apk and
      * -arm32.apk). Its "build" numbers here are its version as one number, major * 10000 + minor * 100 + patch.
      */
     static final boolean SYDIFY = com.liskovsoft.smartyoutubetv2.tv.BuildConfig.SYDIFY;
     /** SydTube: no release feed of its own, so the updater stays off; Sydify: on */
     static final boolean ENABLED = SYDIFY;
-    static final String REPO = SYDIFY ? "devsyd11/sydify" : "shreyas-bangera/streamtube";
+    static final String REPO = SYDIFY ? "lycakim/musicly" : "shreyas-bangera/streamtube";
     private static final String TAG = "PhoneUpdater";
     /**
      * SydTube Beta (its own app, com.sydtube.phone.beta): follows the one "beta" pre-release, which every push to

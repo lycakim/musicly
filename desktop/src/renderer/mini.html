@@ -21,6 +21,11 @@ html, body { background: transparent; }
 .song .t { font-family: var(--head); font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .song .a { font-size: 13px; color: #A3ABBD; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctls { display: flex; align-items: center; justify-content: center; gap: 18px; }
+.lyric { display: flex; flex-direction: column; gap: 2px; min-height: 40px; }
+.lyric[hidden] { display: none; }
+.lyric span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity 0.2s; }
+#ly-now { font-family: var(--head); font-size: 16px; font-weight: 700; color: var(--mint); }
+#ly-next { font-size: 12px; color: #A3ABBD; }
 </style>
 </head>
 <body>
@@ -39,6 +44,10 @@ html, body { background: transparent; }
       <span class="a" id="artist"></span>
     </div>
     <button class="icon-btn sm" id="like" aria-label="Like"></button>
+  </div>
+  <div class="lyric" id="lyric" hidden aria-live="off">
+    <span id="ly-now"></span>
+    <span id="ly-next"></span>
   </div>
   <input class="range" id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
   <div class="ctls">

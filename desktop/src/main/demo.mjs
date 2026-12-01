@@ -152,13 +152,21 @@ const LINES = [
   'Paper satellites, tell me where you go', 'Carry all the words I never said out loud', 'Paper satellites, circle round me slow', 'I will find you when the sky comes down'
 ];
 
+// Made-up lyrics in time with the song: an intro and an instrumental break (gaps), the chorus written once with all
+// of its times (as LRC files often do)
 export function lyrics(s) {
-  const step = Math.max(8, Math.floor((s?.seconds || 220) / (LINES.length + 2)));
-  const synced = LINES.map((l, i) => {
-    const t = 6 + i * step;
-    return `[${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}.00] ${l}`;
-  }).join('\n');
-  return { synced, source: 'Sydify demo' };
+  const step = Math.max(6, Math.floor((s?.seconds || 220) / (LINES.length + 6)));
+  const at = (t) => `[${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}.00]`;
+  const time = (i) => 8 + i * step + (i >= 8 ? 3 * step : 0); // three lines' worth of break after the second verse
+  const chorus = new Map();
+  const out = ['[ti:Demo]', '[offset:0]'];
+  LINES.forEach((l, i) => {
+    if (chorus.has(l)) chorus.get(l).push(time(i));
+    else chorus.set(l, [time(i)]);
+  });
+  for (const [l, times] of chorus) out.push(times.map(at).join('') + ' ' + l);
+  out.push(at(time(7) + step)); // the break: an empty line
+  return { synced: out.join('\n'), source: 'Sydify demo' };
 }
 
 export function seconds(videoId) {

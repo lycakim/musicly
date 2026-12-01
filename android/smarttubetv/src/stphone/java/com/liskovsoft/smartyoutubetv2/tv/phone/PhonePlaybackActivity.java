@@ -2010,6 +2010,14 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         }
     }
 
+    /** From the playback service's poll: the notification catches up with a pause, a play or a video it missed */
+    static void syncBackgroundNotification() {
+        PhonePlaybackActivity activity = sInstance != null ? sInstance.get() : null;
+        if (activity != null && !activity.isDestroyed()) {
+            activity.refreshPlaybackNotification();
+        }
+    }
+
     private static final String PLAYER_PREFS = "phone_player";
     private static final String KEY_PREV_NEXT = "prev_next_buttons";
 
@@ -4166,6 +4174,9 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         }
 
         boolean playing = mPlayer.getPlayWhenReady();
+        final String videoId = video.videoId;
+        mNotificationVideoId = videoId;
+        mNotificationKey = videoId + " " + playing;
         android.content.Intent open = new android.content.Intent(this, PhonePlaybackActivity.class)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                         | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -4204,14 +4215,25 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         }
         notifyPlayback(builder);
 
-        // Thumbnail as the large icon (shown in media controls and Live Alerts)
-        com.bumptech.glide.Glide.with(getApplicationContext())
+        // Thumbnail as the large icon (shown in media controls and Live Alerts): cut square like the lock screen's
+        // artwork (see PhonePlaybackFragment.loadArt)
+        android.content.Context app = getApplicationContext();
+        com.bumptech.glide.Glide.with(app)
                 .asBitmap()
-                .load("https://i.ytimg.com/vi/" + video.videoId + "/hqdefault.jpg")
+                .load("https://i.ytimg.com/vi/" + videoId + "/hq720.jpg")
+                .error(com.bumptech.glide.Glide.with(app).asBitmap()
+                        .load("https://i.ytimg.com/vi/" + videoId + "/mqdefault.jpg").centerCrop().override(320, 320))
+                .centerCrop()
+                .override(400, 400)
                 .into(new com.bumptech.glide.request.target.CustomTarget<android.graphics.Bitmap>() {
                     @Override
                     public void onResourceReady(@androidx.annotation.NonNull android.graphics.Bitmap resource,
                                                 @androidx.annotation.Nullable com.bumptech.glide.request.transition.Transition<? super android.graphics.Bitmap> transition) {
+                        // A slow picture of an earlier song (or one for a notification since taken away): not posted,
+                        // it would bring that song back
+                        if (!videoId.equals(mNotificationVideoId)) {
+                            return;
+                        }
                         builder.setLargeIcon(resource);
                         notifyPlayback(builder);
                     }
@@ -4246,6 +4268,34 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
             return; // the playback service's notification: it stays while the video plays, and goes with the service
         }
         androidx.core.app.NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID);
+        forgetPlaybackNotification();
+    }
+
+    /** The video and play state the notification shows now; null when there is none */
+    private String mNotificationVideoId;
+    private String mNotificationKey;
+
+    private void forgetPlaybackNotification() {
+        mNotificationVideoId = null;
+        mNotificationKey = null;
+    }
+
+    /**
+     * Keeps the notification on the song that plays. With the app in the background or the phone locked the ticker
+     * (and so syncPlaybackService) is stopped, and the notification kept the song it was made for: called when the
+     * video changes and from the playback service's poll. Builds it again only when the song or play / pause changed.
+     */
+    void refreshPlaybackNotification() {
+        if (mResumed || mPlayer == null || mShortsMode || mNotificationKey == null) {
+            return; // on screen (the ticker does it), or no notification to keep up to date
+        }
+        Video video = currentVideo();
+        if (video == null || video.videoId == null || isShort(video)) {
+            return;
+        }
+        if (!(video.videoId + " " + mPlayer.getPlayWhenReady()).equals(mNotificationKey)) {
+            showPlaybackNotification();
+        }
     }
 
     private String mServiceState;
@@ -4281,6 +4331,7 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         PhonePlaybackService.setNotification(null);
         mServiceState = null;
         androidx.core.app.NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID);
+        forgetPlaybackNotification();
     }
 
     // endregion
@@ -5068,6 +5119,7 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         if (mDetails != null) {
             mDetails.scrollToPosition(0);
         }
+        refreshPlaybackNotification(); // in the background: the notification shows this song now
     }
 
     @Override

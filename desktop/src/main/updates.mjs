@@ -1,4 +1,4 @@
-// Automatic updates: Sydify checks its GitHub releases (devsyd11/sydify) on start and every few hours, downloads a newer
+// Automatic updates: Sydify checks its GitHub releases (lycakim/musicly) on start and every few hours, downloads a newer
 // version in the background, and installs it when the user restarts or quits. Uses electron-updater with the GitHub
 // release's latest.yml, which the release workflow attaches next to the installer.
 import electronUpdater from 'electron-updater';

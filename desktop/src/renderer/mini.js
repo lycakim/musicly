@@ -27,6 +27,7 @@ function render(s) {
     const a = art(s.thumb, s.title);
     $('art').replaceWith(Object.assign(a, { id: 'art' }));
     $('bg').style.backgroundImage = s.thumb ? `url("${s.thumb.replace(/"/g, '')}")` : 'none';
+    renderLyric(lastLyric); // the last song's line goes until this one's comes
   }
   $('play').replaceChildren(s.playing ? pauseIcon() : playIcon());
   $('play').setAttribute('aria-label', s.playing ? 'Pause' : 'Play');
@@ -41,3 +42,17 @@ function render(s) {
 }
 syd.player.onState(render);
 syd.mini.ready().then(render).catch(() => {});
+
+// The line being sung (main window, feedMiniLyric): shown while the song has lyrics in time
+let lastLyric = null;
+function renderLyric(l) {
+  lastLyric = l;
+  const has = !!(l && l.has && l.videoId === lastId);
+  $('lyric').hidden = !has;
+  if (!has) return;
+  $('ly-now').textContent = l.now || '\u00a0';
+  $('ly-next').textContent = l.next || '\u00a0';
+}
+syd.player.onLyric(renderLyric);
+syd.mini.lyric().then(renderLyric).catch(() => {});
+
